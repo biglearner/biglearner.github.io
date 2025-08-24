@@ -1,0 +1,983 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>相片智慧分析與文章生成器</title>
+    <script src="https://cdn.jsdelivr.net/npm/pptxgenjs@3.12.0/dist/pptxgen.bundle.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        .status-indicator {
+            width: 12px;
+            height: 12px;
+            border-radius: 50%;
+            display: inline-block;
+            margin-right: 8px;
+        }
+        .status-offline { background-color: #ef4444; }
+        .status-testing { background-color: #f59e0b; animation: pulse 1s infinite; }
+        .status-connected { background-color: #10b981; }
+        .status-demo { background-color: #8b5cf6; }
+        
+        @keyframes pulse {
+            0%, 100% { opacity: 1; }
+            50% { opacity: 0.5; }
+        }
+        
+        .drop-zone {
+            border: 2px dashed #d1d5db;
+            transition: all 0.3s ease;
+        }
+        
+        .drop-zone.dragover {
+            border-color: #3b82f6;
+            background-color: #eff6ff;
+        }
+        
+        .photo-card {
+            transition: all 0.3s ease;
+        }
+        
+        .photo-card:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 10px 25px rgba(0,0,0,0.1);
+        }
+        
+        .progress-bar {
+            transition: width 0.3s ease;
+        }
+        
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <div class="container mx-auto px-4 py-8 max-w-7xl">
+        <!-- Header -->
+        <div class="text-center mb-8">
+            <h1 class="text-4xl font-bold text-gray-800 mb-2">相片智慧分析與文章生成器</h1>
+            <p class="text-gray-600">使用 Gemini Vision AI 分析相片內容，自動生成詳細描述與完整文章</p>
+        </div>
+
+        <!-- API Configuration -->
+        <div class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-xl font-semibold mb-4 flex items-center">
+                <span class="status-indicator status-offline" id="apiStatus"></span>
+                Gemini API 設定
+            </h2>
+            
+            <div class="flex gap-4 mb-4">
+                <div class="flex-1">
+                    <input type="password" id="apiKey" placeholder="請輸入您的 Gemini API Key (或輸入 DEMO_MODE 體驗)" 
+                           class="w-full px-4 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500 focus:border-transparent">
+                </div>
+                <button id="toggleApiKey" class="px-4 py-2 bg-gray-500 text-white rounded-lg hover:bg-gray-600">
+                    👁️
+                </button>
+                <button id="testConnection" class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                    測試連線
+                </button>
+                <button id="disconnect" class="px-6 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 hidden">
+                    斷線
+                </button>
+            </div>
+            
+            <div id="apiMessage" class="text-sm text-gray-600"></div>
+        </div>
+
+        <!-- Upload Settings -->
+        <div class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-xl font-semibold mb-4">上傳設定</h2>
+            
+            <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mb-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">最大上傳數量</label>
+                    <select id="maxFiles" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
+                        <option value="5">5張</option>
+                        <option value="10" selected>10張</option>
+                        <option value="15">15張</option>
+                        <option value="20">20張</option>
+                        <option value="30">30張</option>
+                    </select>
+                </div>
+                
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">描述語言</label>
+                    <select id="language" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
+                        <option value="繁體中文" selected>繁體中文</option>
+                        <option value="English">English</option>
+                        <option value="日本語">日本語</option>
+                        <option value="Español">Español</option>
+                    </select>
+                </div>
+                
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">分析風格</label>
+                    <select id="analysisStyle" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
+                        <option value="詳細描述" selected>詳細描述</option>
+                        <option value="藝術評析">藝術評析</option>
+                        <option value="技術分析">技術分析</option>
+                        <option value="情感描述">情感描述</option>
+                        <option value="故事敘述">故事敘述</option>
+                    </select>
+                </div>
+            </div>
+        </div>
+
+        <!-- Photo Upload Area -->
+        <div class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-xl font-semibold mb-4">相片上傳</h2>
+            
+            <div id="dropZone" class="drop-zone rounded-lg p-8 text-center mb-4">
+                <div class="mb-4">
+                    <svg class="mx-auto h-12 w-12 text-gray-400" stroke="currentColor" fill="none" viewBox="0 0 48 48">
+                        <path d="M28 8H12a4 4 0 00-4 4v20m32-12v8m0 0v8a4 4 0 01-4 4H12a4 4 0 01-4-4v-4m32-4l-3.172-3.172a4 4 0 00-5.656 0L28 28M8 32l9.172-9.172a4 4 0 015.656 0L28 28m0 0l4 4m4-24h8m-4-4v8m-12 4h.02" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+                    </svg>
+                </div>
+                <p class="text-lg text-gray-600 mb-2">拖拽相片到此處或點擊選擇檔案</p>
+                <p class="text-sm text-gray-500 mb-4">支援 JPG, PNG, GIF 格式，單檔最大 10MB</p>
+                <input type="file" id="photoInput" multiple accept="image/*" class="hidden">
+                <button id="selectFiles" class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                    選擇相片檔案
+                </button>
+            </div>
+            
+            <div class="flex justify-between items-center mb-4">
+                <span class="text-sm text-gray-600">已選擇 <span id="fileCount">0</span> 張相片</span>
+                <button id="clearAll" class="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 hidden">
+                    清除全部
+                </button>
+            </div>
+        </div>
+
+        <!-- Photo Preview Grid -->
+        <div id="photoGrid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 mb-6 hidden">
+        </div>
+
+        <!-- Analysis Controls -->
+        <div class="bg-white rounded-lg shadow-md p-6 mb-6">
+            <h2 class="text-xl font-semibold mb-4">分析控制</h2>
+            
+            <div class="mb-4">
+                <label class="block text-sm font-medium text-gray-700 mb-2">文章標題 (選填)</label>
+                <input type="text" id="articleTitle" placeholder="例如：我的旅行回憶" 
+                       class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+            </div>
+            
+            <div class="flex gap-4">
+                <button id="analyzeAll" class="flex-1 px-6 py-3 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:bg-gray-400 text-lg font-medium" disabled>
+                    🔍 開始分析所有相片
+                </button>
+                <button id="generateArticle" class="flex-1 px-6 py-3 bg-green-600 text-white rounded-lg hover:bg-green-700 disabled:bg-gray-400 text-lg font-medium hidden">
+                    📝 生成完整文章
+                </button>
+            </div>
+            
+            <!-- Progress Bar -->
+            <div id="progressContainer" class="mt-4 hidden">
+                <div class="flex justify-between text-sm text-gray-600 mb-2">
+                    <span>分析進度</span>
+                    <span id="progressText">0/0</span>
+                </div>
+                <div class="w-full bg-gray-200 rounded-full h-2">
+                    <div id="progressBar" class="progress-bar bg-blue-600 h-2 rounded-full" style="width: 0%"></div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Presentation Settings -->
+        <div id="presentationSettings" class="bg-white rounded-lg shadow-md p-6 mb-6 hidden">
+            <h2 class="text-xl font-semibold mb-4">簡報設定</h2>
+            
+            <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-4 mb-4">
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">簡報標題</label>
+                    <input type="text" id="presentationTitle" placeholder="我的相片集錦" 
+                           class="w-full px-3 py-2 border border-gray-300 rounded-lg focus:ring-2 focus:ring-blue-500">
+                </div>
+                
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">字體</label>
+                    <select id="fontFamily" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
+                        <option value="Microsoft JhengHei" selected>微軟正黑體</option>
+                        <option value="Arial">Arial</option>
+                        <option value="Calibri">Calibri</option>
+                        <option value="Times New Roman">Times New Roman</option>
+                        <option value="Noto Sans CJK TC">思源黑體</option>
+                    </select>
+                </div>
+                
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">文字顏色</label>
+                    <select id="textColor" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
+                        <option value="363636" selected>深灰色</option>
+                        <option value="000000">黑色</option>
+                        <option value="FFFFFF">白色</option>
+                        <option value="2563EB">藍色</option>
+                    </select>
+                </div>
+                
+                <div>
+                    <label class="block text-sm font-medium text-gray-700 mb-2">背景色</label>
+                    <select id="backgroundColor" class="w-full px-3 py-2 border border-gray-300 rounded-lg">
+                        <option value="FFFFFF" selected>白色</option>
+                        <option value="F8FAFC">淺灰色</option>
+                        <option value="1E293B">深藍灰</option>
+                        <option value="000000">黑色</option>
+                    </select>
+                </div>
+            </div>
+            
+            <div class="flex gap-4">
+                <button id="generatePresentation" class="flex-1 px-6 py-3 bg-purple-600 text-white rounded-lg hover:bg-purple-700 disabled:bg-gray-400 text-lg font-medium">
+                    🎯 生成 PowerPoint 簡報
+                </button>
+                <button id="downloadPPTX" class="flex-1 px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700 hidden">
+                    📥 下載 PPTX 檔案
+                </button>
+            </div>
+        </div>
+
+        <!-- Article Preview -->
+        <div id="articleSection" class="bg-white rounded-lg shadow-md p-6 mb-6 hidden">
+            <h2 class="text-xl font-semibold mb-4">文章預覽</h2>
+            <div id="articleContent" class="prose max-w-none bg-gray-50 p-6 rounded-lg min-h-[300px]">
+                <p class="text-gray-500 text-center">分析完成後將顯示完整文章</p>
+            </div>
+            <div class="mt-4 flex gap-4">
+                <button id="downloadArticle" class="px-6 py-2 bg-blue-600 text-white rounded-lg hover:bg-blue-700">
+                    📥 下載完整文章
+                </button>
+                <button id="downloadAllDescriptions" class="px-6 py-2 bg-green-600 text-white rounded-lg hover:bg-green-700">
+                    📦 下載所有描述檔案
+                </button>
+            </div>
+        </div>
+
+        <!-- Processing Log -->
+        <div class="bg-white rounded-lg shadow-md p-6">
+            <h2 class="text-xl font-semibold mb-4">處理日誌</h2>
+            <div id="processingLog" class="bg-gray-900 text-green-400 p-4 rounded-lg font-mono text-sm h-64 overflow-y-auto">
+                <div>系統已就緒，等待用戶操作...</div>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        // Global variables
+        let apiConnected = false;
+        let isDemo = false;
+        let selectedFiles = [];
+        let analysisResults = [];
+        let currentAnalysisIndex = 0;
+
+        // Initialize application
+        document.addEventListener('DOMContentLoaded', function() {
+            setupEventListeners();
+            logMessage('相片分析工具初始化完成');
+        });
+
+        function setupEventListeners() {
+            // API Key management
+            document.getElementById('toggleApiKey').addEventListener('click', toggleApiKeyVisibility);
+            document.getElementById('testConnection').addEventListener('click', testApiConnection);
+            document.getElementById('disconnect').addEventListener('click', disconnectApi);
+            
+            // File upload
+            document.getElementById('selectFiles').addEventListener('click', () => {
+                document.getElementById('photoInput').click();
+            });
+            document.getElementById('photoInput').addEventListener('change', handleFileSelect);
+            document.getElementById('clearAll').addEventListener('click', clearAllFiles);
+            
+            // Drag and drop
+            const dropZone = document.getElementById('dropZone');
+            dropZone.addEventListener('dragover', handleDragOver);
+            dropZone.addEventListener('dragleave', handleDragLeave);
+            dropZone.addEventListener('drop', handleDrop);
+            
+            // Analysis controls
+            document.getElementById('analyzeAll').addEventListener('click', startAnalysis);
+            document.getElementById('generateArticle').addEventListener('click', generateArticle);
+            
+            // Download buttons
+            document.getElementById('downloadArticle').addEventListener('click', downloadArticle);
+            document.getElementById('downloadAllDescriptions').addEventListener('click', downloadAllDescriptions);
+            
+            // PowerPoint generation
+            document.getElementById('generatePresentation').addEventListener('click', generatePowerPoint);
+            document.getElementById('downloadPPTX').addEventListener('click', downloadPowerPoint);
+        }
+
+        function logMessage(message) {
+            const log = document.getElementById('processingLog');
+            const timestamp = new Date().toLocaleTimeString();
+            log.innerHTML += `<div>[${timestamp}] ${message}</div>`;
+            log.scrollTop = log.scrollHeight;
+        }
+
+        function updateApiStatus(status) {
+            const indicator = document.getElementById('apiStatus');
+            const message = document.getElementById('apiMessage');
+            const testBtn = document.getElementById('testConnection');
+            const disconnectBtn = document.getElementById('disconnect');
+            
+            indicator.className = `status-indicator status-${status}`;
+            
+            switch(status) {
+                case 'offline':
+                    message.textContent = 'API 未連線';
+                    testBtn.classList.remove('hidden');
+                    disconnectBtn.classList.add('hidden');
+                    apiConnected = false;
+                    break;
+                case 'testing':
+                    message.textContent = '正在測試連線...';
+                    testBtn.classList.add('hidden');
+                    disconnectBtn.classList.add('hidden');
+                    break;
+                case 'connected':
+                    message.textContent = 'API 連線成功';
+                    testBtn.classList.add('hidden');
+                    disconnectBtn.classList.remove('hidden');
+                    apiConnected = true;
+                    break;
+                case 'demo':
+                    message.textContent = '示範模式 - 使用預設數據';
+                    testBtn.classList.add('hidden');
+                    disconnectBtn.classList.remove('hidden');
+                    apiConnected = true;
+                    isDemo = true;
+                    break;
+            }
+            
+            updateAnalyzeButton();
+        }
+
+        function toggleApiKeyVisibility() {
+            const input = document.getElementById('apiKey');
+            const button = document.getElementById('toggleApiKey');
+            
+            if (input.type === 'password') {
+                input.type = 'text';
+                button.textContent = '🙈';
+            } else {
+                input.type = 'password';
+                button.textContent = '👁️';
+            }
+        }
+
+        async function testApiConnection() {
+            const apiKey = document.getElementById('apiKey').value.trim();
+            
+            if (!apiKey) {
+                alert('請輸入 API Key');
+                return;
+            }
+            
+            if (apiKey === 'DEMO_MODE') {
+                updateApiStatus('demo');
+                logMessage('已啟用示範模式');
+                return;
+            }
+            
+            if (!apiKey.startsWith('AIza')) {
+                alert('API Key 格式錯誤，應以 "AIza" 開頭');
+                return;
+            }
+            
+            updateApiStatus('testing');
+            logMessage('正在測試 API 連線...');
+            
+            try {
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        contents: [{
+                            parts: [{
+                                text: "test"
+                            }]
+                        }]
+                    })
+                });
+                
+                if (response.ok) {
+                    updateApiStatus('connected');
+                    logMessage('API 連線測試成功');
+                } else {
+                    throw new Error(`API 錯誤: ${response.status}`);
+                }
+            } catch (error) {
+                updateApiStatus('offline');
+                logMessage(`API 連線失敗: ${error.message}`);
+                alert('API 連線失敗，請檢查您的 API Key');
+            }
+        }
+
+        function disconnectApi() {
+            updateApiStatus('offline');
+            isDemo = false;
+            logMessage('已斷開 API 連線');
+        }
+
+        function handleDragOver(e) {
+            e.preventDefault();
+            e.currentTarget.classList.add('dragover');
+        }
+
+        function handleDragLeave(e) {
+            e.currentTarget.classList.remove('dragover');
+        }
+
+        function handleDrop(e) {
+            e.preventDefault();
+            e.currentTarget.classList.remove('dragover');
+            
+            const files = Array.from(e.dataTransfer.files).filter(file => 
+                file.type.startsWith('image/')
+            );
+            
+            addFiles(files);
+        }
+
+        function handleFileSelect(e) {
+            const files = Array.from(e.target.files);
+            addFiles(files);
+        }
+
+        function addFiles(files) {
+            const maxFiles = parseInt(document.getElementById('maxFiles').value);
+            const remainingSlots = maxFiles - selectedFiles.length;
+            
+            if (files.length > remainingSlots) {
+                alert(`最多只能上傳 ${maxFiles} 張相片，目前還可以上傳 ${remainingSlots} 張`);
+                files = files.slice(0, remainingSlots);
+            }
+            
+            files.forEach(file => {
+                if (file.size > 10 * 1024 * 1024) {
+                    alert(`檔案 ${file.name} 超過 10MB 限制`);
+                    return;
+                }
+                
+                selectedFiles.push({
+                    file: file,
+                    id: Date.now() + Math.random(),
+                    description: null,
+                    analyzed: false
+                });
+            });
+            
+            updateFileDisplay();
+            logMessage(`已添加 ${files.length} 張相片，總計 ${selectedFiles.length} 張`);
+        }
+
+        function updateFileDisplay() {
+            const fileCount = document.getElementById('fileCount');
+            const clearBtn = document.getElementById('clearAll');
+            const photoGrid = document.getElementById('photoGrid');
+            
+            fileCount.textContent = selectedFiles.length;
+            
+            if (selectedFiles.length > 0) {
+                clearBtn.classList.remove('hidden');
+                photoGrid.classList.remove('hidden');
+                renderPhotoGrid();
+            } else {
+                clearBtn.classList.add('hidden');
+                photoGrid.classList.add('hidden');
+            }
+            
+            updateAnalyzeButton();
+        }
+
+        function renderPhotoGrid() {
+            const grid = document.getElementById('photoGrid');
+            grid.innerHTML = '';
+            
+            selectedFiles.forEach((fileData, index) => {
+                const card = document.createElement('div');
+                card.className = 'photo-card bg-white rounded-lg shadow-md overflow-hidden';
+                
+                const reader = new FileReader();
+                reader.onload = function(e) {
+                    card.innerHTML = `
+                        <div class="relative">
+                            <img src="${e.target.result}" alt="Photo ${index + 1}" class="w-full h-48 object-cover">
+                            <button onclick="removeFile(${index})" class="absolute top-2 right-2 bg-red-600 text-white rounded-full w-8 h-8 flex items-center justify-center hover:bg-red-700">
+                                ×
+                            </button>
+                            ${fileData.analyzed ? '<div class="absolute top-2 left-2 bg-green-600 text-white px-2 py-1 rounded text-xs">已分析</div>' : ''}
+                        </div>
+                        <div class="p-4">
+                            <h3 class="font-medium text-gray-800 truncate">${fileData.file.name}</h3>
+                            <p class="text-sm text-gray-500">${(fileData.file.size / 1024 / 1024).toFixed(2)} MB</p>
+                            ${fileData.description ? `
+                                <div class="mt-2">
+                                    <p class="text-xs text-gray-600 line-clamp-3">${fileData.description.substring(0, 100)}...</p>
+                                    <button onclick="downloadSingleDescription(${index})" class="mt-2 px-3 py-1 bg-blue-600 text-white text-xs rounded hover:bg-blue-700">
+                                        下載描述
+                                    </button>
+                                </div>
+                            ` : ''}
+                        </div>
+                    `;
+                };
+                reader.readAsDataURL(fileData.file);
+                
+                grid.appendChild(card);
+            });
+        }
+
+        function removeFile(index) {
+            selectedFiles.splice(index, 1);
+            updateFileDisplay();
+            logMessage(`已移除第 ${index + 1} 張相片`);
+        }
+
+        function clearAllFiles() {
+            selectedFiles = [];
+            analysisResults = [];
+            generatedPresentation = null;
+            updateFileDisplay();
+            document.getElementById('articleSection').classList.add('hidden');
+            document.getElementById('generateArticle').classList.add('hidden');
+            document.getElementById('presentationSettings').classList.add('hidden');
+            document.getElementById('downloadPPTX').classList.add('hidden');
+            logMessage('已清除所有相片');
+        }
+
+        function updateAnalyzeButton() {
+            const analyzeBtn = document.getElementById('analyzeAll');
+            analyzeBtn.disabled = !apiConnected || selectedFiles.length === 0;
+        }
+
+        async function startAnalysis() {
+            if (!apiConnected || selectedFiles.length === 0) return;
+            
+            logMessage('開始分析相片...');
+            
+            const progressContainer = document.getElementById('progressContainer');
+            const progressBar = document.getElementById('progressBar');
+            const progressText = document.getElementById('progressText');
+            
+            progressContainer.classList.remove('hidden');
+            currentAnalysisIndex = 0;
+            analysisResults = [];
+            
+            const language = document.getElementById('language').value;
+            const style = document.getElementById('analysisStyle').value;
+            
+            for (let i = 0; i < selectedFiles.length; i++) {
+                currentAnalysisIndex = i;
+                updateProgress();
+                
+                try {
+                    const description = await analyzePhoto(selectedFiles[i].file, language, style);
+                    selectedFiles[i].description = description;
+                    selectedFiles[i].analyzed = true;
+                    analysisResults.push({
+                        filename: selectedFiles[i].file.name,
+                        description: description
+                    });
+                    
+                    logMessage(`第 ${i + 1} 張相片分析完成: ${selectedFiles[i].file.name}`);
+                    renderPhotoGrid();
+                    
+                } catch (error) {
+                    logMessage(`第 ${i + 1} 張相片分析失敗: ${error.message}`);
+                }
+            }
+            
+            currentAnalysisIndex = selectedFiles.length;
+            updateProgress();
+            
+            document.getElementById('generateArticle').classList.remove('hidden');
+            document.getElementById('presentationSettings').classList.remove('hidden');
+            logMessage('所有相片分析完成！可以生成文章或簡報');
+        }
+
+        function updateProgress() {
+            const progressBar = document.getElementById('progressBar');
+            const progressText = document.getElementById('progressText');
+            
+            const progress = (currentAnalysisIndex / selectedFiles.length) * 100;
+            progressBar.style.width = `${progress}%`;
+            progressText.textContent = `${currentAnalysisIndex}/${selectedFiles.length}`;
+        }
+
+        async function analyzePhoto(file, language, style) {
+            if (isDemo) {
+                // Demo mode - return sample description
+                await new Promise(resolve => setTimeout(resolve, 1000)); // Simulate processing time
+                return `這是一張精美的相片，展現了豐富的視覺元素和深刻的情感內涵。畫面構圖巧妙，色彩搭配和諧，光影效果自然。相片中的主體清晰突出，背景層次分明，整體呈現出專業的攝影技巧。從技術角度來看，曝光準確，對焦精準，色彩還原真實。這張相片不僅記錄了美好的瞬間，更傳達了攝影者的藝術視角和情感表達。無論是構圖的平衡感，還是色調的統一性，都體現了高水準的攝影造詣。觀賞這張相片，能夠感受到其中蘊含的故事性和藝術價值，是一件值得細細品味的視覺作品。`;
+            }
+            
+            const apiKey = document.getElementById('apiKey').value;
+            
+            // Convert file to base64
+            const base64 = await fileToBase64(file);
+            const base64Data = base64.split(',')[1];
+            
+            const prompt = `請以${style}的方式，用${language}為這張相片撰寫一段約200字的詳細描述。
+描述應該包含：
+1. 相片的整體構圖和視覺效果
+2. 主要元素和細節特徵
+3. 色彩、光影、氛圍的分析
+4. 可能的拍攝技巧或藝術價值
+5. 相片所傳達的情感或故事
+
+請確保描述生動具體，富有感染力。`;
+            
+            const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent?key=${apiKey}`, {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                },
+                body: JSON.stringify({
+                    contents: [{
+                        parts: [
+                            {
+                                text: prompt
+                            },
+                            {
+                                inline_data: {
+                                    mime_type: file.type,
+                                    data: base64Data
+                                }
+                            }
+                        ]
+                    }]
+                })
+            });
+            
+            if (!response.ok) {
+                throw new Error(`API 錯誤: ${response.status}`);
+            }
+            
+            const data = await response.json();
+            return data.candidates[0].content.parts[0].text;
+        }
+
+        function fileToBase64(file) {
+            return new Promise((resolve, reject) => {
+                const reader = new FileReader();
+                reader.readAsDataURL(file);
+                reader.onload = () => resolve(reader.result);
+                reader.onerror = error => reject(error);
+            });
+        }
+
+        async function generateArticle() {
+            if (analysisResults.length === 0) return;
+            
+            logMessage('正在生成完整文章...');
+            
+            const articleTitle = document.getElementById('articleTitle').value || '相片集錦';
+            const language = document.getElementById('language').value;
+            
+            let article = '';
+            
+            if (isDemo) {
+                article = `# ${articleTitle}\n\n這是一個精彩的相片集合，每張相片都有其獨特的魅力和故事。透過細緻的觀察和分析，我們可以發現每張相片背後的藝術價值和情感內涵。\n\n`;
+                
+                analysisResults.forEach((result, index) => {
+                    article += `## 相片 ${index + 1}: ${result.filename}\n\n${result.description}\n\n`;
+                });
+                
+                article += `## 總結\n\n這些相片共同構成了一個完整的視覺敘事，展現了攝影藝術的多樣性和豐富性。每張相片都是獨特的藝術作品，值得我們深入欣賞和思考。`;
+            } else {
+                const apiKey = document.getElementById('apiKey').value;
+                
+                const allDescriptions = analysisResults.map((result, index) => 
+                    `相片${index + 1} (${result.filename}): ${result.description}`
+                ).join('\n\n');
+                
+                const prompt = `請根據以下相片描述，用${language}撰寫一篇完整的文章。文章標題為「${articleTitle}」。
+
+文章要求：
+1. 有引言段落介紹整個相片集合
+2. 為每張相片寫一個小節，包含相片名稱和深入分析
+3. 最後有總結段落，概括整個相片集合的主題和價值
+4. 文章結構清晰，語言流暢
+5. 總字數約800-1200字
+
+相片描述：
+${allDescriptions}`;
+                
+                const response = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/gemini-1.5-flash-latest:generateContent?key=${apiKey}`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        contents: [{
+                            parts: [{
+                                text: prompt
+                            }]
+                        }]
+                    })
+                });
+                
+                const data = await response.json();
+                article = data.candidates[0].content.parts[0].text;
+            }
+            
+            // Display article
+            const articleContent = document.getElementById('articleContent');
+            articleContent.innerHTML = `<div class="whitespace-pre-wrap">${article}</div>`;
+            
+            document.getElementById('articleSection').classList.remove('hidden');
+            logMessage('完整文章生成完成！');
+        }
+
+        function downloadSingleDescription(index) {
+            const fileData = selectedFiles[index];
+            if (!fileData.description) return;
+            
+            const content = `相片名稱: ${fileData.file.name}\n分析時間: ${new Date().toLocaleString()}\n\n${fileData.description}`;
+            const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${fileData.file.name.split('.')[0]}_描述.txt`;
+            a.click();
+            
+            URL.revokeObjectURL(url);
+            logMessage(`已下載 ${fileData.file.name} 的描述檔案`);
+        }
+
+        function downloadArticle() {
+            const articleContent = document.getElementById('articleContent').textContent;
+            const articleTitle = document.getElementById('articleTitle').value || '相片集錦';
+            
+            const blob = new Blob([articleContent], { type: 'text/plain;charset=utf-8' });
+            const url = URL.createObjectURL(blob);
+            
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = `${articleTitle}_完整文章.txt`;
+            a.click();
+            
+            URL.revokeObjectURL(url);
+            logMessage('完整文章已下載');
+        }
+
+        function downloadAllDescriptions() {
+            if (analysisResults.length === 0) return;
+            
+            analysisResults.forEach((result, index) => {
+                const content = `相片名稱: ${result.filename}\n分析時間: ${new Date().toLocaleString()}\n\n${result.description}`;
+                const blob = new Blob([content], { type: 'text/plain;charset=utf-8' });
+                const url = URL.createObjectURL(blob);
+                
+                const a = document.createElement('a');
+                a.href = url;
+                a.download = `相片${index + 1}_${result.filename.split('.')[0]}_描述.txt`;
+                a.click();
+                
+                URL.revokeObjectURL(url);
+            });
+            
+            logMessage(`已下載所有 ${analysisResults.length} 個描述檔案`);
+        }
+
+        let generatedPresentation = null;
+
+        // Helper function to get image dimensions
+        function getImageDimensions(file) {
+            return new Promise((resolve) => {
+                const img = new Image();
+                img.onload = function() {
+                    resolve({ width: this.width, height: this.height });
+                };
+                img.src = URL.createObjectURL(file);
+            });
+        }
+
+        // Helper function to summarize description to 100 characters
+        function summarizeDescription(description) {
+            if (description.length <= 100) return description;
+            
+            // Split into sentences and take the most important parts
+            const sentences = description.split(/[。！？.!?]/);
+            let summary = '';
+            
+            for (const sentence of sentences) {
+                const trimmed = sentence.trim();
+                if (trimmed && summary.length + trimmed.length + 1 <= 100) {
+                    summary += (summary ? '。' : '') + trimmed;
+                } else if (summary.length < 80) {
+                    // If we haven't reached 80 chars, try to add part of this sentence
+                    const remaining = 97 - summary.length; // Leave space for "..."
+                    if (remaining > 10) {
+                        summary += (summary ? '。' : '') + trimmed.substring(0, remaining) + '...';
+                    }
+                    break;
+                }
+            }
+            
+            return summary || description.substring(0, 97) + '...';
+        }
+
+        async function generatePowerPoint() {
+            if (analysisResults.length === 0) return;
+            
+            logMessage('正在生成 PowerPoint 簡報...');
+            
+            try {
+                // Check if PptxGenJS is available
+                let PptxGen = null;
+                
+                if (typeof PptxGenJS !== 'undefined') {
+                    PptxGen = PptxGenJS;
+                } else if (typeof window.PptxGenJS !== 'undefined') {
+                    PptxGen = window.PptxGenJS;
+                } else if (typeof pptxgen !== 'undefined') {
+                    PptxGen = pptxgen;
+                } else if (typeof window.pptxgen !== 'undefined') {
+                    PptxGen = window.pptxgen;
+                }
+                
+                if (!PptxGen) {
+                    throw new Error('PowerPoint 生成函式庫未載入，請重新整理頁面');
+                }
+                
+                const pptx = new PptxGen();
+                
+                // Get settings
+                const presentationTitle = document.getElementById('presentationTitle').value || '我的相片集錦';
+                const fontFamily = document.getElementById('fontFamily').value;
+                const textColor = document.getElementById('textColor').value;
+                const backgroundColor = document.getElementById('backgroundColor').value;
+                
+                // Title slide
+                const titleSlide = pptx.addSlide();
+                titleSlide.background = { color: backgroundColor };
+                
+                titleSlide.addText(presentationTitle, {
+                    x: 1, y: 2.5, w: 8, h: 1.5,
+                    fontSize: 44,
+                    fontFace: fontFamily,
+                    color: textColor,
+                    align: 'center',
+                    bold: true
+                });
+                
+                titleSlide.addText(`共 ${analysisResults.length} 張相片`, {
+                    x: 1, y: 4.5, w: 8, h: 0.8,
+                    fontSize: 24,
+                    fontFace: fontFamily,
+                    color: textColor,
+                    align: 'center'
+                });
+                
+                titleSlide.addText(`生成時間：${new Date().toLocaleString()}`, {
+                    x: 1, y: 5.5, w: 8, h: 0.5,
+                    fontSize: 16,
+                    fontFace: fontFamily,
+                    color: textColor,
+                    align: 'center'
+                });
+                
+                // Create slides for each photo
+                for (let i = 0; i < analysisResults.length; i++) {
+                    const result = analysisResults[i];
+                    const fileData = selectedFiles[i];
+                    
+                    const slide = pptx.addSlide();
+                    slide.background = { color: backgroundColor };
+                    
+                    // Get image dimensions to maintain aspect ratio
+                    const dimensions = await getImageDimensions(fileData.file);
+                    const aspectRatio = dimensions.width / dimensions.height;
+                    
+                    // Calculate image size while maintaining aspect ratio
+                    let imageWidth, imageHeight, imageX, imageY;
+                    const maxWidth = 4.5;
+                    const maxHeight = 5;
+                    
+                    if (aspectRatio > maxWidth / maxHeight) {
+                        // Image is wider - fit to width
+                        imageWidth = maxWidth;
+                        imageHeight = maxWidth / aspectRatio;
+                        imageX = 0.5;
+                        imageY = 1 + (maxHeight - imageHeight) / 2;
+                    } else {
+                        // Image is taller - fit to height
+                        imageHeight = maxHeight;
+                        imageWidth = maxHeight * aspectRatio;
+                        imageX = 0.5 + (maxWidth - imageWidth) / 2;
+                        imageY = 1;
+                    }
+                    
+                    // Convert image to base64 for embedding
+                    const base64Image = await fileToBase64(fileData.file);
+                    
+                    // Add image with preserved aspect ratio
+                    slide.addImage({
+                        data: base64Image,
+                        x: imageX, y: imageY, w: imageWidth, h: imageHeight
+                    });
+                    
+                    // Add title
+                    slide.addText(`相片 ${i + 1}: ${result.filename}`, {
+                        x: 5.2, y: 0.5, w: 4.3, h: 0.8,
+                        fontSize: 20,
+                        fontFace: fontFamily,
+                        color: textColor,
+                        bold: true,
+                        wrap: true
+                    });
+                    
+                    // Summarize description to 100 characters
+                    const shortDescription = summarizeDescription(result.description);
+                    
+                    // Add description (right side)
+                    slide.addText(shortDescription, {
+                        x: 5.2, y: 1.5, w: 4.3, h: 4.5,
+                        fontSize: 16,
+                        fontFace: fontFamily,
+                        color: textColor,
+                        wrap: true,
+                        valign: 'top'
+                    });
+                }
+                
+                generatedPresentation = pptx;
+                document.getElementById('downloadPPTX').classList.remove('hidden');
+                logMessage(`PowerPoint 簡報生成完成！共 ${analysisResults.length + 1} 頁，描述已精簡為 100 字`);
+                
+            } catch (error) {
+                console.error('PowerPoint generation error:', error);
+                logMessage(`PowerPoint 生成失敗: ${error.message}`);
+                alert(`PowerPoint 生成失敗: ${error.message}`);
+            }
+        }
+
+        async function downloadPowerPoint() {
+            if (!generatedPresentation) return;
+            
+            try {
+                const presentationTitle = document.getElementById('presentationTitle').value || '我的相片集錦';
+                const fileName = `${presentationTitle}_${new Date().toISOString().slice(0, 10)}.pptx`;
+                
+                await generatedPresentation.writeFile({ fileName });
+                logMessage(`PowerPoint 檔案已下載: ${fileName}`);
+                
+            } catch (error) {
+                console.error('PowerPoint download error:', error);
+                logMessage(`PowerPoint 下載失敗: ${error.message}`);
+                alert(`PowerPoint 下載失敗: ${error.message}`);
+            }
+        }
+
+        // Make functions globally accessible
+        window.removeFile = removeFile;
+        window.downloadSingleDescription = downloadSingleDescription;
+    </script>
+<script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9740e95fe38ef073',t:'MTc1NjAxODE4Ni4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
